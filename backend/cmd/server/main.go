@@ -1,6 +1,6 @@
 // Command server runs the whole backend in one process: the HTTP API, the
 // Temporal worker hosting StorageItemWorkflow and its activities, and the
-// in-memory item store they share. See docs/architecture.md#components.
+// SQLite item store they share (STORE_PATH). See docs/architecture.md#components.
 package main
 
 import (
@@ -45,8 +45,14 @@ func run(logger *slog.Logger) error {
 	defer c.Close()
 
 	// One store, shared by the worker's activities (writes) and the API
-	// (reads). It lives only as long as this process.
-	st := store.NewMemory()
+	// (reads). It survives restarts, so running workflows find their items.
+	storePath := store.PathFromEnv()
+	st, err := store.Open(context.Background(), storePath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	logger.Info("store opened", "path", storePath)
 
 	errCh := make(chan error, 2)
 

@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/gosixtyfive/temporal-storage-tracker/backend/internal/store"
+	"github.com/gosixtyfive/temporal-storage-tracker/backend/internal/store/storetest"
 )
 
 const (
@@ -33,11 +34,11 @@ func testInput() StoreItemInput {
 	}
 }
 
-// harness is a test environment whose activities write to a real in-memory
-// store.
+// harness is a test environment whose activities write to a real SQLite
+// store on a temporary file.
 type harness struct {
 	env   *testsuite.TestWorkflowEnvironment
-	store *store.Memory
+	store *store.SQLite
 	acts  *Activities
 }
 
@@ -46,7 +47,7 @@ func newHarness(t *testing.T) *harness {
 	var s testsuite.WorkflowTestSuite
 	env := s.NewTestWorkflowEnvironment()
 	env.SetStartTime(t0)
-	mem := store.NewMemory()
+	mem := storetest.New(t)
 	a := &Activities{Store: mem}
 	env.RegisterActivity(a)
 	return &harness{env: env, store: mem, acts: a}
@@ -382,9 +383,8 @@ func TestCompressedTiming(t *testing.T) {
 	assert.Equal(t, t0.Add(7*time.Minute), afterExpiry.Notifications[1].SentAt)
 }
 
-// If the store has lost the item (for example, after a restart of the
-// in-memory store), the activity fails without retrying and so does the
-// workflow.
+// If the store has lost the item (for example, the database file was
+// deleted), the activity fails without retrying and so does the workflow.
 func TestItemMissingFromStoreFailsWorkflow(t *testing.T) {
 	h := newHarness(t)
 	// CreateItem "succeeds" without writing anything.

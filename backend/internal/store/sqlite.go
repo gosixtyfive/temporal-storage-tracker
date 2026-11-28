@@ -111,7 +111,7 @@ func (s *SQLite) CreateItem(ctx context.Context, item Item) error {
 	if !item.Status.Valid() {
 		return fmt.Errorf("store: invalid status %q", item.Status)
 	}
-	// Notifications passed in are ignored, as for the in-memory store: they
+	// Notifications passed in are ignored: they
 	// are added one at a time with AddNotification.
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO items (id, member_name, item_name, description, storage_duration_ns,

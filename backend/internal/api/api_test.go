@@ -20,6 +20,7 @@ import (
 
 	"github.com/gosixtyfive/temporal-storage-tracker/backend/internal/storage"
 	"github.com/gosixtyfive/temporal-storage-tracker/backend/internal/store"
+	"github.com/gosixtyfive/temporal-storage-tracker/backend/internal/store/storetest"
 )
 
 const (
@@ -33,7 +34,7 @@ var t0 = time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
 // fakeWorkflows stands in for Temporal. Unless err is set, an Update applies
 // the effect the real workflow would have on the store.
 type fakeWorkflows struct {
-	store   *store.Memory
+	store   *store.SQLite
 	err     error
 	started []storage.StoreItemInput
 	updates []string
@@ -72,14 +73,14 @@ func (f *fakeWorkflows) Update(ctx context.Context, itemID, update string) error
 
 type fixture struct {
 	t     *testing.T
-	store *store.Memory
+	store *store.SQLite
 	wf    *fakeWorkflows
 	mux   *http.ServeMux
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	mem := store.NewMemory()
+	mem := storetest.New(t)
 	wf := &fakeWorkflows{store: mem}
 	mux := http.NewServeMux()
 	New(Config{

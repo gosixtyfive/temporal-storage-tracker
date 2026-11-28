@@ -119,7 +119,7 @@ reads the store, not this Query.
 ## Activities
 
 The activities are methods on an `Activities` struct that holds the
-`store.Store`, so tests can pass in an in-memory store and inspect it.
+`store.Store`, so tests can pass in a store on a temporary file and inspect it.
 
 | Activity | Store call | Notes |
 |----------|------------|-------|
@@ -149,7 +149,7 @@ Responsibilities are split along the side-effect boundary:
   added in the same activity later without changing the workflow.
 
 Every store write is idempotent, so retries are safe. If an activity finds no
-item (for example, the in-memory store was lost on a restart), it fails with a
+item (for example, the database file was deleted under a running workflow), it fails with a
 non-retryable `ItemNotFound` error, and the workflow fails.
 
 Retry policy: Temporal's default (unlimited retries with backoff), with a
@@ -163,7 +163,7 @@ which does not inherit options set on the main one.
 
 Use the Go SDK's `testsuite.WorkflowTestSuite`. Its test environment skips
 time, so a full 7-day lifecycle runs in milliseconds. The activities run
-against a real in-memory store, so tests assert on the store's contents as
+against a real SQLite store on a temporary file, so tests assert on the store's contents as
 well as the workflow result. Cover:
 
 - `CreateItem` as the first step, with the derived timings

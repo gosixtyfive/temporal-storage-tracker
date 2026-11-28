@@ -52,8 +52,8 @@ func (a *Activities) SendNotification(ctx context.Context, n Notification) error
 }
 
 // notFoundIsFinal turns store.ErrNotFound into a non-retryable error: the
-// item will not appear by retrying (for example, the in-memory store was lost
-// on a restart).
+// item will not appear by retrying (for example, the database file was
+// deleted under a running workflow).
 func notFoundIsFinal(err error, itemID string) error {
 	if errors.Is(err, store.ErrNotFound) {
 		return temporal.NewNonRetryableApplicationError(

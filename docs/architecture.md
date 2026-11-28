@@ -10,7 +10,7 @@ application does, see [`../brain/overview.md`](../brain/overview.md).
 | Workflow engine | Temporal, run locally with `temporal server start-dev` |
 | Backend | Go: Temporal Go SDK and the standard `net/http` server |
 | Frontend | Nuxt (Vue 3) |
-| Persistence | Item store behind a Go interface; in memory for now |
+| Persistence | SQLite item store behind a Go interface (`STORE_PATH`) |
 
 ## Components
 
@@ -72,8 +72,8 @@ Workflow internals are described in
 
 ## Store
 
-A small Go interface in `internal/store`, so a persistent implementation can
-replace the in-memory one without touching the workflow or the API.
+A small Go interface in `internal/store`, implemented with SQLite. The
+workflow and the API depend only on the interface.
 
 ```go
 type Store interface {
@@ -98,26 +98,26 @@ type Store interface {
   terminal status. Setting a terminal status also sets `EndedAt`.
 - **Timestamps come from the caller** (the workflow clock), not the store.
 - `ListItems` returns items newest first, optionally filtered by status.
-- The in-memory implementation is a map guarded by a mutex, and it returns
-  copies so callers cannot change stored data.
-- A SQLite implementation (`store.OpenSQLite`, pure-Go `modernc.org/sqlite`)
-  exists but is not wired in yet; it replaces the in-memory store in
-  tst-zti.2. Schema in `internal/store/schema.sql` (version tracked with
-  `PRAGMA user_version`; a newer database is refused). Timestamps are
+- **SQLite** (`store.Open`, pure-Go `modernc.org/sqlite`, no C compiler).
+  The server opens `STORE_PATH` (default `data/storage-tracker.db`; the
+  Makefile puts it under the repo root, in the gitignored `data/`) and
+  creates the directory if needed. Schema in `internal/store/schema.sql`
+  (version tracked with `PRAGMA user_version`; a newer database is refused). Timestamps are
   fixed-width UTC text with nanoseconds, readable in the `sqlite3` shell.
   Every connection uses WAL mode, a 5-second busy timeout, foreign keys and
   `BEGIN IMMEDIATE` write transactions, so separate processes can share the
   file. The guards are in SQL: `ON CONFLICT DO NOTHING` for creates and
   notifications (primary key item + kind), and `WHERE status NOT IN
   (terminal)` for status changes.
-- Both implementations pass one shared test suite
-  (`internal/store/store_contract_test.go`).
+- The store's behavior is pinned down by a shared test suite
+  (`internal/store/store_contract_test.go`); other packages' tests get a
+  fresh store on a temporary file from `internal/store/storetest`.
 
-The in-memory store is lost when the server process restarts. Workflows that
-are still running on the Temporal server then refer to items the store no
-longer has; their activities fail with a non-retryable `ItemNotFound` error
-and the workflow fails. Restart the Temporal dev server too, or use a
-persistent store.
+The store survives restarts of the server, so running workflows pick up
+where they left off: timers that fired while no worker was running are
+handled as soon as one starts again. If an activity finds no item (for
+example, the database file was deleted while workflows were still running),
+it fails with a non-retryable `ItemNotFound` error and the workflow fails.
 
 ## HTTP API
 
@@ -160,8 +160,8 @@ connection until that timeout, so in practice an outage shows up as `504`
 rather than `503`.
 
 The handlers (`internal/api`) depend on a small `Workflows` interface rather
-than the Temporal client, so tests use the in-memory store with a fake in
-place of Temporal.
+than the Temporal client, so tests use a SQLite store on a temporary file
+with a fake in place of Temporal.
 
 ## Frontend
 
@@ -242,6 +242,7 @@ Environment variables:
 | `TEMPORAL_NAMESPACE` | server | `default` |
 | `STORAGE_DURATION` | server | `168h` (`make server` overrides it to `7m`) |
 | `PORT` | server | `8080` |
+| `STORE_PATH` | server | `data/storage-tracker.db` (`make server` uses `data/` under the repo root) |
 | `NUXT_API_TARGET` | frontend (read at startup) | `http://localhost:8080` |
 | `NUXT_PUBLIC_TEMPORAL_UI_URL` | frontend | `http://localhost:8233` |
 | `NUXT_PUBLIC_TEMPORAL_NAMESPACE` | frontend | `default` |
@@ -263,7 +264,7 @@ Makefile                     Local dev targets
 backend/                     Go module github.com/gosixtyfive/temporal-storage-tracker/backend
   cmd/server/                One process: HTTP API + Temporal worker + store
   internal/storage/          Workflow, activities, shared types, task queue name
-  internal/store/            Store interface and in-memory implementation
+  internal/store/            Store interface and SQLite implementation (schema.sql)
   internal/temporalclient/   Temporal client setup from the environment
   internal/api/              HTTP handlers
 frontend/                    Nuxt app
@@ -283,12 +284,12 @@ docs/                        How it is built
   system would be built, and it keeps the API to simple reads. (It replaced
   an earlier design where Temporal held all state and the dashboard ran one
   Query per item.)
-- **In-memory store behind an interface.** It keeps the data layer trivial
-  for the demo; a persistent store can be added later without changing the
-  workflow or the API.
-- **API and worker in one process.** The in-memory store can only be shared
-  inside one process. The cost is that the demo cannot restart the worker on
-  its own; with a persistent store they can be split again.
+- **SQLite store behind an interface.** Persistent, so a demo can stop the
+  server and show the workflows carrying on, yet still a single file with
+  no database server to run. (Replaced an in-memory store.)
+- **API and worker in one process, for now.** This was forced by the
+  in-memory store the project started with. With SQLite they can be split,
+  so the demo can restart the worker on its own (tst-zti.3).
 - **Two views, no roles.** Add item and Dashboard, with collect and remove
   on the dashboard. A demo runs them in two windows side by side, which shows
   the workflows better than one page per item. (Replaced a Member/Admin role

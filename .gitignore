@@ -20,3 +20,6 @@ frontend/.data/
 frontend/.nitro/
 frontend/.cache/
 frontend/dist/
+
+# Runtime data: SQLite store and Temporal dev server database
+/data/

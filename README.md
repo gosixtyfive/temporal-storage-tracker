@@ -6,8 +6,8 @@ area for a limited time; each stored item is a workflow that reminds the
 member before time runs out, notifies them when it has expired, and ends when
 the item is collected or removed by an admin.
 
-- **Backend:** Go: one process with the HTTP API, the Temporal worker and an
-  in-memory item store
+- **Backend:** Go: one process with the HTTP API, the Temporal worker and a
+  SQLite item store
 - **Frontend:** Nuxt with Nuxt UI: an Add item page and a live Dashboard
 - **Workflow engine:** the Temporal dev server
 
@@ -38,9 +38,9 @@ Open http://localhost:3000 in two browser windows side by side: one on
 from Stored to Expiring soon to Expired, and to collect or remove items. Each
 dashboard card links to its workflow in the Temporal Web UI.
 
-The item store is in memory: restarting `make server` clears it, and
-workflows still running on the Temporal server then fail. Restart
-`make temporal` too for a clean slate.
+Items are kept in a SQLite database under `data/` (gitignored), so they
+survive restarting `make server`; workflows that came due while it was down
+catch up as soon as it is back.
 
 ## Checks
 
