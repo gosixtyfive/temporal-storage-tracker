@@ -38,9 +38,10 @@ Open http://localhost:3000 in two browser windows side by side: one on
 from Stored to Expiring soon to Expired, and to collect or remove items. Each
 dashboard card links to its workflow in the Temporal Web UI.
 
-Items are kept in a SQLite database under `data/` (gitignored), so they
-survive restarting `make server`; workflows that came due while it was down
-catch up as soon as it is back.
+Items (SQLite) and workflows (the Temporal dev server's database) are both
+kept in `data/` (gitignored), so you can stop and restart `make server` or
+`make temporal` mid-demo: workflows that came due meanwhile catch up as soon
+as everything is back. For a clean slate, stop both and run `make reset`.
 
 ## Checks
 

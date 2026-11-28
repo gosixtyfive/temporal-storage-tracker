@@ -225,7 +225,7 @@ duration). The default is `168h` (7 days); a demo might use `7m`.
 Run each in its own terminal from the repo root (see the `Makefile`):
 
 ```bash
-make temporal           # Temporal dev server (Web UI on :8233)
+make temporal           # Temporal dev server (Web UI on :8233); state in data/temporal.db
 make server             # API + worker + store on :8080; STORAGE_DURATION defaults to 7m here
 make frontend-install   # once: frontend dependencies from the lockfile
 make frontend           # Nuxt dev server on http://localhost:3000
@@ -233,6 +233,16 @@ make frontend           # Nuxt dev server on http://localhost:3000
 
 `make test`, `make vet` and `make build` cover the backend;
 `make frontend-check` typechecks and unit-tests the frontend.
+
+**Runtime data.** Everything the running app keeps lives in `data/` under the
+repo root (gitignored): the item store (`storage-tracker.db`) and the Temporal
+dev server's own database (`temporal.db`, via `start-dev --db-filename`).
+Both survive restarts, so items and their workflows carry on after stopping
+any part of the stack. `make reset` deletes `data/` for a clean demo; it
+refuses while anything listens on the Temporal (`:7233`) or API (`:8080`)
+port, so stop `make temporal` and `make server` first. A Temporal dev server
+started without `--db-filename` keeps workflows in memory and loses them
+when it stops.
 
 Environment variables:
 

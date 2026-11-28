@@ -2,14 +2,20 @@
 # Run temporal, server and frontend in separate terminals.
 
 STORAGE_DURATION ?= 7m
-# Runtime data (SQLite store; Temporal's database from tst-zti.4). Gitignored.
-DATA_DIR := $(CURDIR)/data
+# Runtime data, gitignored: the SQLite item store and Temporal's own database,
+# so both items and workflows survive restarts. `make reset` deletes it.
+DATA_DIR ?= $(CURDIR)/data
 STORE_PATH ?= $(DATA_DIR)/storage-tracker.db
+TEMPORAL_DB ?= $(DATA_DIR)/temporal.db
+# Ports `make reset` checks before deleting data (Temporal frontend, API).
+TEMPORAL_PORT ?= 7233
+API_PORT ?= 8080
 
-.PHONY: temporal server frontend frontend-install frontend-check test build vet
+.PHONY: temporal server frontend frontend-install frontend-check reset test build vet
 
-temporal: ## Temporal dev server (UI on :8233)
-	temporal server start-dev
+temporal: ## Temporal dev server (UI on :8233), keeping its state in data/temporal.db
+	mkdir -p $(DATA_DIR)
+	temporal server start-dev --db-filename $(TEMPORAL_DB)
 
 server: ## Run the API + worker + store on :8080 (compressed demo timing by default)
 	cd backend && STORAGE_DURATION=$(STORAGE_DURATION) STORE_PATH=$(STORE_PATH) go run ./cmd/server
@@ -22,6 +28,15 @@ frontend-install: ## Install frontend dependencies from the lockfile
 
 frontend-check: ## Typecheck and unit-test the frontend
 	cd frontend && npm run typecheck && npm test
+
+reset: ## Delete data/ (items and workflows) for a clean demo; stop temporal and server first
+	@if command -v lsof >/dev/null 2>&1 && \
+		{ lsof -nP -iTCP:$(TEMPORAL_PORT) -sTCP:LISTEN >/dev/null 2>&1 || lsof -nP -iTCP:$(API_PORT) -sTCP:LISTEN >/dev/null 2>&1; }; then \
+		echo "Something is listening on :$(TEMPORAL_PORT) or :$(API_PORT). Stop make temporal and make server first."; \
+		exit 1; \
+	fi
+	rm -rf $(DATA_DIR)
+	@echo "Removed $(DATA_DIR)"
 
 test: ## Run backend tests
 	cd backend && go test ./...
