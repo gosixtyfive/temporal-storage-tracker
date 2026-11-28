@@ -100,6 +100,18 @@ type Store interface {
 - `ListItems` returns items newest first, optionally filtered by status.
 - The in-memory implementation is a map guarded by a mutex, and it returns
   copies so callers cannot change stored data.
+- A SQLite implementation (`store.OpenSQLite`, pure-Go `modernc.org/sqlite`)
+  exists but is not wired in yet; it replaces the in-memory store in
+  tst-zti.2. Schema in `internal/store/schema.sql` (version tracked with
+  `PRAGMA user_version`; a newer database is refused). Timestamps are
+  fixed-width UTC text with nanoseconds, readable in the `sqlite3` shell.
+  Every connection uses WAL mode, a 5-second busy timeout, foreign keys and
+  `BEGIN IMMEDIATE` write transactions, so separate processes can share the
+  file. The guards are in SQL: `ON CONFLICT DO NOTHING` for creates and
+  notifications (primary key item + kind), and `WHERE status NOT IN
+  (terminal)` for status changes.
+- Both implementations pass one shared test suite
+  (`internal/store/store_contract_test.go`).
 
 The in-memory store is lost when the server process restarts. Workflows that
 are still running on the Temporal server then refer to items the store no
