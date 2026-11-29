@@ -1,6 +1,6 @@
 import { FetchError } from 'ofetch'
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, createApi, type Fetcher, isTerminal, isUnreachable, toApiError } from '~/utils/api'
+import { ApiError, createApi, type Fetcher, isQueued, isTerminal, isUnreachable, toApiError } from '~/utils/api'
 
 const item = {
   id: 'item-1',
@@ -45,6 +45,7 @@ describe('createApi', () => {
     await api.collect('item-1')
     await api.remove('item-1')
     await api.getConfig()
+    await api.getWorkerStatus()
 
     expect(calls).toEqual([
       ['/api/items', { method: 'POST', body: { memberName: 'Sam', itemName: 'Bike frame' } }],
@@ -54,6 +55,7 @@ describe('createApi', () => {
       ['/api/items/item-1/collect', { method: 'POST' }],
       ['/api/items/item-1/remove', { method: 'POST' }],
       ['/api/config', undefined],
+      ['/api/worker', undefined],
     ])
   })
 
@@ -114,5 +116,12 @@ describe('isTerminal', () => {
     expect(isTerminal('Stored')).toBe(false)
     expect(isTerminal('ExpiringSoon')).toBe(false)
     expect(isTerminal('Expired')).toBe(false)
+  })
+})
+
+describe('isQueued', () => {
+  it('tells a queued answer from an item', () => {
+    expect(isQueued({ queued: true, detail: 'No worker is running.' })).toBe(true)
+    expect(isQueued(item as never)).toBe(false)
   })
 })

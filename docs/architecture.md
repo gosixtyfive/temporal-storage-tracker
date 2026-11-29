@@ -128,6 +128,7 @@ it fails with a non-retryable `ItemNotFound` error and the workflow fails.
 | `POST` | `/api/items/{id}/collect` | Update `collect`, then return the item | Dashboard |
 | `POST` | `/api/items/{id}/remove` | Update `remove`, then return the item | Dashboard |
 | `GET` | `/api/config` | Current timing | Dashboard header |
+| `GET` | `/api/worker` | Whether a worker is serving the task queue: `{"status": "online" \| "offline" \| "unknown", "detail"?}` | Dashboard header |
 
 - **New items appear shortly after creation.** `POST /api/items` returns as
   soon as the workflow has started, before its first activity has written
@@ -157,6 +158,30 @@ Every Temporal call has a 10-second timeout, because an Update blocks until
 a worker runs it. If the Temporal server is down, the SDK keeps retrying the
 connection until that timeout, so in practice an outage shows up as `504`
 rather than `503`.
+
+**Updates with no worker running (`202`).** Collect and Remove need a worker
+to run the Update. With none running, the request times out, but Temporal
+keeps the Update and the workflow applies it as soon as a worker starts
+again (verified: a Collect sent with the worker down was applied on its
+restart). So when an Update times out and the worker check says the worker
+is offline, the API answers `202 Accepted` with
+`{"queued": true, "detail": "..."}` instead of `504`. Caveat: Temporal holds
+such an Update in the server's memory until a worker accepts it, so a
+restart of the Temporal server itself in the meantime loses it.
+
+**Worker status.** `GET /api/worker` uses Temporal's worker heartbeats (an
+experimental feature): workers report themselves every 2 seconds
+(`temporalclient.WorkerHeartbeatInterval`), and the API lists the workers on
+the `storage-tracker` task queue (`ListWorkers`, then `DescribeWorker` for
+the heartbeat time). A worker counts as online while its status is
+`RUNNING` and its last heartbeat is under 6 seconds old (three intervals).
+Measured: a cleanly stopped worker reports `SHUTTING_DOWN` at once, so it
+shows offline within a second; a killed one stays `RUNNING` but stops
+heartbeating, so it shows offline after about 6 seconds. The heartbeat
+timestamp comes from the worker's clock, which is fine when everything runs
+on one machine. If the server does not offer the feature, or Temporal cannot
+be reached, the status is `unknown`. Task-queue poller listings were
+rejected: they still list a stopped worker a minute later.
 
 The handlers (`internal/api`) depend on a small `Workflows` interface rather
 than the Temporal client, so tests use a SQLite store on a temporary file
@@ -194,6 +219,10 @@ with a fake in place of Temporal.
   notification, the dashboard shows a toast and briefly highlights that card.
   If the server cannot be reached, it keeps the last data and shows a
   "retrying" banner.
+- **Worker badge.** The dashboard header shows "Worker online / offline /
+  unknown" from `GET /api/worker`, polled like the items. While a Collect or
+  Remove is queued (`202`), the card says it is waiting for a worker and its
+  buttons are disabled until the item ends.
 - **Client-side only.** Nuxt runs with `ssr: false`. Every view is live data
   from the API, so server rendering would add nothing; nothing needs SEO.
 - **UI library.** Nuxt UI (built on Tailwind) for forms, badges, tables and
@@ -242,7 +271,9 @@ any part of the stack. `make reset` deletes `data/` for a clean demo; it
 refuses while anything listens on the Temporal (`:7233`) or API (`:8080`)
 port or a worker is running, so stop `make temporal`, `make api` and `make worker` first. A Temporal dev server
 started without `--db-filename` keeps workflows in memory and loses them
-when it stops.
+when it stops. `make temporal` also turns on the worker heartbeat
+settings (`frontend.WorkerHeartbeatsEnabled`, `frontend.ListWorkersEnabled`)
+for the dashboard's worker badge; recent dev servers have them on by default.
 
 Environment variables:
 

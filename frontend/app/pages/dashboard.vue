@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Item } from '~/utils/api'
+import { isQueued, type Item } from '~/utils/api'
 import { countByStatus, filterItems, newNotifications, NOTIFICATION_META, type StatusFilter } from '~/utils/items'
 
 useHead({ title: 'Dashboard' })
@@ -35,17 +35,40 @@ const { items, error, refresh, replace } = usePolledItems({
   },
 })
 
+const { status: worker } = useWorkerStatus()
+
 const filter = ref<StatusFilter>('all')
 const counts = computed(() => countByStatus(items.value ?? []))
 const shown = computed(() => filterItems(items.value ?? [], filter.value))
 
 const busy = ref<Record<string, 'collect' | 'remove'>>({})
+// Updates Temporal is holding until a worker returns, by item ID. Cleared once
+// the item has ended.
+const queued = ref<Record<string, 'collect' | 'remove'>>({})
+watch(items, (list) => {
+  for (const item of list ?? []) {
+    if (queued.value[item.id] && isTerminal(item.status)) {
+      const { [item.id]: _, ...rest } = queued.value
+      queued.value = rest
+    }
+  }
+})
 
 async function act(item: Item, action: 'collect' | 'remove') {
   busy.value = { ...busy.value, [item.id]: action }
   try {
-    const updated = action === 'collect' ? await api.collect(item.id) : await api.remove(item.id)
-    replace(updated)
+    const result = action === 'collect' ? await api.collect(item.id) : await api.remove(item.id)
+    if (isQueued(result)) {
+      queued.value = { ...queued.value, [item.id]: action }
+      toast.add({
+        title: `${action === 'collect' ? 'Collect' : 'Remove'} requested: ${item.itemName}`,
+        description: result.detail,
+        color: 'info',
+        icon: 'i-lucide-hourglass',
+      })
+      return
+    }
+    replace(result)
     toast.add({
       title: action === 'collect' ? `Collected: ${item.itemName}` : `Removed: ${item.itemName}`,
       description: action === 'remove' ? `${item.memberName} has been notified.` : undefined,
@@ -75,9 +98,12 @@ async function act(item: Item, action: 'collect' | 'remove') {
 <template>
   <div class="flex flex-col gap-6">
     <div class="flex flex-col gap-2">
-      <h1 class="text-2xl font-semibold">
-        Dashboard
-      </h1>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-2xl font-semibold">
+          Dashboard
+        </h1>
+        <WorkerBadge :status="worker" />
+      </div>
       <StorageTiming />
     </div>
 
@@ -110,6 +136,7 @@ async function act(item: Item, action: 'collect' | 'remove') {
           :item="item"
           :highlighted="highlighted.has(item.id)"
           :busy="busy[item.id]"
+          :queued="queued[item.id]"
           @collect="act($event, 'collect')"
           @remove="act($event, 'remove')"
         />

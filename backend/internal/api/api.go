@@ -70,6 +70,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/items/{id}/collect", s.update(storage.UpdateCollect))
 	mux.HandleFunc("POST /api/items/{id}/remove", s.update(storage.UpdateRemove))
 	mux.HandleFunc("GET /api/config", s.config)
+	mux.HandleFunc("GET /api/worker", s.worker)
 }
 
 type createItemRequest struct {
@@ -177,6 +178,15 @@ func (s *Server) update(name string) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), s.cfg.TemporalTimeout)
 		defer cancel()
 		if err := s.cfg.Workflows.Update(ctx, it.ID, name); err != nil {
+			if errors.Is(err, ErrTimeout) && s.noWorker(r.Context()) {
+				// Temporal keeps the Update and the workflow applies it once a
+				// worker is back, so this is accepted, not failed.
+				writeJSON(w, http.StatusAccepted, queuedJSON{
+					Queued: true,
+					Detail: "No worker is running. Temporal will apply this when a worker starts again.",
+				})
+				return
+			}
 			s.writeWorkflowError(w, err, name, it.ID)
 			return
 		}
@@ -190,6 +200,25 @@ func (s *Server) update(name string) http.HandlerFunc {
 	}
 }
 
+// queuedJSON answers an Update that Temporal holds until a worker returns.
+type queuedJSON struct {
+	Queued bool   `json:"queued"`
+	Detail string `json:"detail"`
+}
+
+// noWorkerCheckTimeout bounds the extra worker check after an Update timeout.
+const noWorkerCheckTimeout = 3 * time.Second
+
+// noWorker reports whether Temporal says no worker is serving the task queue.
+// Any doubt (an error or an unknown state) counts as "can't tell", so the
+// caller falls back to the plain timeout.
+func (s *Server) noWorker(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noWorkerCheckTimeout)
+	defer cancel()
+	st, err := s.cfg.Workflows.WorkerStatus(ctx)
+	return err == nil && st.State == WorkerOffline
+}
+
 type configJSON struct {
 	StorageDurationSeconds int64 `json:"storageDurationSeconds"`
 	ReminderLeadSeconds    int64 `json:"reminderLeadSeconds"`
@@ -201,6 +230,25 @@ func (s *Server) config(w http.ResponseWriter, _ *http.Request) {
 		StorageDurationSeconds: int64(d / time.Second),
 		ReminderLeadSeconds:    int64(d / 7 / time.Second),
 	})
+}
+
+// worker reports whether a Temporal worker is serving the task queue, for the
+// dashboard's indicator. Failing to ask Temporal is itself reported as an
+// unknown state, so the indicator always has something to show.
+func (s *Server) worker(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.TemporalTimeout)
+	defer cancel()
+	status, err := s.cfg.Workflows.WorkerStatus(ctx)
+	if err != nil {
+		detail := "Could not ask Temporal about workers."
+		if errors.Is(err, ErrUnavailable) || errors.Is(err, ErrTimeout) {
+			detail = "Temporal is not reachable."
+		} else {
+			s.cfg.Logger.Error("worker status failed", "err", err)
+		}
+		status = WorkerStatus{State: WorkerUnknown, Detail: detail}
+	}
+	writeJSON(w, http.StatusOK, status)
 }
 
 // lookup reads the item named in the path, writing a 404 if the ID is

@@ -8,6 +8,8 @@ const props = defineProps<{
   highlighted?: boolean
   /** The action whose Update is in flight, if any. */
   busy?: 'collect' | 'remove'
+  /** An action Temporal is holding until a worker returns, if any. */
+  queued?: 'collect' | 'remove'
 }>()
 
 const emit = defineEmits<{
@@ -49,6 +51,15 @@ const ended = computed(() => isTerminal(props.item.status))
 
     <NotificationList :notifications="item.notifications" />
 
+    <UAlert
+      v-if="queued && !ended"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-hourglass"
+      :title="`${queued === 'collect' ? 'Collect' : 'Remove'} requested; waiting for a worker`"
+      description="Temporal is holding the request and will apply it when a worker starts again."
+    />
+
     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-default pt-3">
       <ULink :to="workflowUrl" target="_blank" class="flex items-center gap-1 text-xs" :title="`Open workflow ${item.id} in the Temporal Web UI`">
         <UIcon name="i-lucide-workflow" class="size-3.5" />
@@ -63,7 +74,7 @@ const ended = computed(() => isTerminal(props.item.status))
           color="success"
           variant="soft"
           :loading="busy === 'collect'"
-          :disabled="!!busy"
+          :disabled="!!busy || !!queued"
           @click="emit('collect', item)"
         />
         <UButton
@@ -73,7 +84,7 @@ const ended = computed(() => isTerminal(props.item.status))
           color="neutral"
           variant="outline"
           :loading="busy === 'remove'"
-          :disabled="!!busy"
+          :disabled="!!busy || !!queued"
           @click="emit('remove', item)"
         />
       </div>

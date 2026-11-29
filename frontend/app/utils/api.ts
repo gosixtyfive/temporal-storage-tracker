@@ -35,6 +35,28 @@ export interface AppConfig {
   reminderLeadSeconds: number
 }
 
+/**
+ * The answer to Collect or Remove (202) when no worker is running: Temporal
+ * holds the request and the workflow applies it once a worker starts again.
+ */
+export interface QueuedUpdate {
+  queued: true
+  detail: string
+}
+
+export type UpdateResult = Item | QueuedUpdate
+
+export function isQueued(result: UpdateResult): result is QueuedUpdate {
+  return 'queued' in result && result.queued === true
+}
+
+/** Whether a Temporal worker is serving the task queue (GET /api/worker). */
+export interface WorkerStatus {
+  status: 'online' | 'offline' | 'unknown'
+  /** Why the status is unknown. */
+  detail?: string
+}
+
 export interface NewItem {
   memberName: string
   itemName: string
@@ -87,8 +109,9 @@ export function createApi(fetcher: Fetcher) {
     getItem: (id: string) => call<Item>(itemPath(id)),
     createItem: async (input: NewItem) =>
       (await call<{ id: string }>('/api/items', { method: 'POST', body: input })).id,
-    collect: (id: string) => call<Item>(`${itemPath(id)}/collect`, { method: 'POST' }),
-    remove: (id: string) => call<Item>(`${itemPath(id)}/remove`, { method: 'POST' }),
+    collect: (id: string) => call<UpdateResult>(`${itemPath(id)}/collect`, { method: 'POST' }),
+    remove: (id: string) => call<UpdateResult>(`${itemPath(id)}/remove`, { method: 'POST' }),
+    getWorkerStatus: () => call<WorkerStatus>('/api/worker'),
   }
 }
 

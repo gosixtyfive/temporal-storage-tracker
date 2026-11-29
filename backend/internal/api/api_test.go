@@ -40,6 +40,14 @@ type fakeWorkflows struct {
 	updates []string
 	// hadDeadline records whether each call's context carried a deadline.
 	hadDeadline []bool
+	worker      WorkerStatus
+	workerErr   error
+}
+
+func (f *fakeWorkflows) WorkerStatus(ctx context.Context) (WorkerStatus, error) {
+	_, ok := ctx.Deadline()
+	f.hadDeadline = append(f.hadDeadline, ok)
+	return f.worker, f.workerErr
 }
 
 func (f *fakeWorkflows) Start(ctx context.Context, in storage.StoreItemInput) error {
@@ -365,4 +373,58 @@ func TestClassify(t *testing.T) {
 
 	other := temporal.NewApplicationError("nope", "SomethingElse")
 	assert.Same(t, other, classify(other), "unrecognised errors pass through")
+}
+
+func TestWorkerEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status WorkerStatus
+		err    error
+		want   string
+	}{
+		{"online", WorkerStatus{State: WorkerOnline}, nil, `{"status":"online"}`},
+		{"offline", WorkerStatus{State: WorkerOffline}, nil, `{"status":"offline"}`},
+		{"feature off", WorkerStatus{State: WorkerUnknown, Detail: "not enabled"}, nil, `{"status":"unknown","detail":"not enabled"}`},
+		{"temporal down", WorkerStatus{}, ErrUnavailable, `{"status":"unknown","detail":"Temporal is not reachable."}`},
+		{"timeout", WorkerStatus{}, ErrTimeout, `{"status":"unknown","detail":"Temporal is not reachable."}`},
+		{"other error", WorkerStatus{}, errors.New("boom"), `{"status":"unknown","detail":"Could not ask Temporal about workers."}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.wf.worker, f.wf.workerErr = tc.status, tc.err
+			rec := f.do("GET", "/api/worker", "")
+			require.Equal(t, http.StatusOK, rec.Code)
+			assert.JSONEq(t, tc.want, rec.Body.String())
+			assert.Equal(t, []bool{true}, f.wf.hadDeadline)
+		})
+	}
+}
+
+// With no worker running, a timed-out Update is held by Temporal and applied
+// when a worker returns, so the API answers 202 instead of 504.
+func TestUpdateQueuedWhenNoWorker(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		worker WorkerStatus
+		werr   error
+		code   int
+	}{
+		{"worker offline", WorkerStatus{State: WorkerOffline}, nil, http.StatusAccepted},
+		{"worker online", WorkerStatus{State: WorkerOnline}, nil, http.StatusGatewayTimeout},
+		{"worker unknown", WorkerStatus{State: WorkerUnknown}, nil, http.StatusGatewayTimeout},
+		{"worker check fails", WorkerStatus{}, ErrUnavailable, http.StatusGatewayTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.addItem(id1, t0, store.StatusStored)
+			f.wf.err = ErrTimeout
+			f.wf.worker, f.wf.workerErr = tc.worker, tc.werr
+
+			rec := f.do("POST", "/api/items/"+id1+"/collect", "")
+			assert.Equal(t, tc.code, rec.Code)
+			if tc.code == http.StatusAccepted {
+				assert.JSONEq(t, `{"queued":true,"detail":"No worker is running. Temporal will apply this when a worker starts again."}`, rec.Body.String())
+			}
+		})
+	}
 }

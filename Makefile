@@ -7,6 +7,9 @@ STORAGE_DURATION ?= 7m
 DATA_DIR ?= $(CURDIR)/data
 STORE_PATH ?= $(DATA_DIR)/storage-tracker.db
 TEMPORAL_DB ?= $(DATA_DIR)/temporal.db
+# Worker heartbeats (experimental) power the dashboard's worker indicator.
+TEMPORAL_FLAGS := --dynamic-config-value frontend.WorkerHeartbeatsEnabled=true \
+	--dynamic-config-value frontend.ListWorkersEnabled=true
 # Ports `make reset` checks before deleting data (Temporal frontend, API).
 TEMPORAL_PORT ?= 7233
 API_PORT ?= 8080
@@ -15,7 +18,7 @@ API_PORT ?= 8080
 
 temporal: ## Temporal dev server (UI on :8233), keeping its state in data/temporal.db
 	mkdir -p $(DATA_DIR)
-	temporal server start-dev --db-filename $(TEMPORAL_DB)
+	temporal server start-dev --db-filename $(TEMPORAL_DB) $(TEMPORAL_FLAGS)
 
 api: ## HTTP API on :8080, reading the store (compressed demo timing by default)
 	cd backend && STORAGE_DURATION=$(STORAGE_DURATION) STORE_PATH=$(STORE_PATH) go run ./cmd/api

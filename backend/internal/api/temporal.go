@@ -18,6 +18,8 @@ type Workflows interface {
 	Start(ctx context.Context, in storage.StoreItemInput) error
 	// Update sends the collect or remove Update and waits for it to complete.
 	Update(ctx context.Context, itemID, update string) error
+	// WorkerStatus reports whether a worker is serving the task queue.
+	WorkerStatus(ctx context.Context) (WorkerStatus, error)
 }
 
 var (
