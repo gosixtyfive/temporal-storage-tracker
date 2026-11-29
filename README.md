@@ -19,7 +19,8 @@ the item is collected or removed by an admin.
 
 ## Quickstart
 
-Run each in its own terminal, from the repo root:
+Run each in its own terminal, from the repo root (four terminals: Temporal,
+API, worker, frontend):
 
 ```bash
 make temporal           # Temporal dev server; Web UI on http://localhost:8233
@@ -40,11 +41,21 @@ from Stored to Expiring soon to Expired, and to collect or remove items. Each
 dashboard card links to its workflow in the Temporal Web UI.
 
 Items (SQLite) and workflows (the Temporal dev server's database) are both
-kept in `data/` (gitignored), so you can stop and restart any part mid-demo.
-Stop `make worker` and the dashboard keeps working while every item's
-progress freezes; start it again and overdue reminders and expiry notices go
-out at once. Stop `make api` and the workflows keep running. For a clean
-slate, stop everything and run `make reset`.
+kept in `data/` (gitignored), so you can stop and restart any part mid-demo:
+
+- **Stop `make worker`** (Ctrl-C): the dashboard keeps working, its badge
+  shows *Worker offline*, and every item's progress freezes. Collect or
+  Remove now is held by Temporal. Start it again and overdue reminders,
+  expiry notices and held requests go through at once.
+- **Stop `make api`**: the dashboard shows a "retrying" banner and the
+  workflows keep running. Start it again and the dashboard is current.
+- **Stop `make temporal`**: workflows pause and resume from their history
+  when it is back.
+
+For a clean slate, stop everything and run `make reset`. The step-by-step
+demo script is in [`brain/overview.md`](brain/overview.md#running-a-demo);
+what happens when each part stops, and why, is in
+[`docs/architecture.md`](docs/architecture.md#when-a-part-stops).
 
 ## Checks
 

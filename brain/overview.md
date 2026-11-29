@@ -58,6 +58,52 @@ to enter items, one on the Dashboard to watch every item move through its
 lifecycle as it happens. The Temporal Web UI can sit alongside to show the
 workflows themselves.
 
+### The lifecycle
+
+1. Start with a clean slate and short timing, so a whole lifecycle takes
+   about a minute (commands in `README.md`; for example a 70-second storage
+   time with the reminder 10 seconds before expiry).
+2. Add a few items. Each appears on the dashboard as **Stored** with a
+   countdown.
+3. Collect one straight away: it ends as **Collected**.
+4. Wait for the reminder: the others turn **Expiring soon**, and a
+   "Reminder sent" toast appears for each.
+5. Remove one while it is expiring; let another reach **Expired**, then
+   collect it. The dashboard's tiles count how often items were collected
+   versus removed.
+6. Open an item's **Workflow** link to show its history in Temporal: the
+   timers, the steps that recorded each change, and the collect or remove
+   request.
+
+### The failure demo
+
+The point: the process lives in Temporal, not in the application, so
+stopping parts of the application loses nothing.
+
+1. **Stop the worker** (the part that runs the workflows) while items are
+   counting down. The dashboard keeps working and its badge turns
+   **Worker offline**. Let a reminder time and an expiry time pass: the
+   items stay where they were, because nothing is running their workflows.
+2. Click **Collect** on one item. The request is accepted, not lost: the
+   card says it is waiting for a worker.
+3. **Start the worker again.** Within a second or two everything catches
+   up: the overdue reminders and expiry notices go out, the waiting collect
+   is applied, and the badge is back to **Worker online**. The notices carry
+   the time they actually went out, and a reminder that only went out after
+   expiry says it was delayed.
+4. **Stop the API** (the part the browser talks to). The dashboard shows it
+   cannot reach the server but keeps the last view. The workflows carry on
+   regardless.
+5. **Start the API again.** The dashboard shows everything that happened
+   while it was gone.
+6. Optionally **stop and restart Temporal** itself: the workflows resume
+   where they left off, because Temporal keeps them in its own database.
+
+Things to mention: a collect requested while no worker is running is held
+by Temporal, and would be lost only if Temporal itself restarted before a
+worker picked it up. Each part restarts on its own; none needs the others to
+be restarted with it.
+
 ## Storage timing
 
 - The storage duration is **fixed** for all items.

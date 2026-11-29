@@ -7,4 +7,5 @@ How it is built belongs in [`../docs/`](../docs/README.md).
 ## Index
 
 - [overview.md](overview.md): purpose, scenario, core features (two views),
-  running a demo, storage timing, item lifecycle, and open questions
+  notifications (including late ones), running a demo (lifecycle and
+  failure demo scripts), storage timing, item lifecycle, and open questions

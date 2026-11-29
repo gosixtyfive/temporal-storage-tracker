@@ -98,25 +98,54 @@ type Store interface {
 - **Timestamps come from the caller** (the workflow clock), not the store.
 - `ListItems` returns items newest first, optionally filtered by status.
 - **SQLite** (`store.Open`, pure-Go `modernc.org/sqlite`, no C compiler).
-  The API and worker open `STORE_PATH` (default `data/storage-tracker.db`; the
-  Makefile puts it under the repo root, in the gitignored `data/`) and
-  creates the directory if needed. Schema in `internal/store/schema.sql`
-  (version tracked with `PRAGMA user_version`; a newer database is refused). Timestamps are
-  fixed-width UTC text with nanoseconds, readable in the `sqlite3` shell.
-  Every connection uses WAL mode, a 5-second busy timeout, foreign keys and
-  `BEGIN IMMEDIATE` write transactions, so separate processes can share the
-  file. The guards are in SQL: `ON CONFLICT DO NOTHING` for creates and
-  notifications (primary key item + kind), and `WHERE status NOT IN
-  (terminal)` for status changes.
+  The API and worker open `STORE_PATH` (default `data/storage-tracker.db`;
+  the Makefile puts it under the repo root, in the gitignored `data/`) and
+  create the directory if needed. Schema in `internal/store/schema.sql`
+  (version tracked with `PRAGMA user_version`; a newer database is
+  refused). Timestamps are fixed-width UTC text with nanoseconds, readable
+  in the `sqlite3` shell. The guards are in SQL: `ON CONFLICT DO NOTHING`
+  for creates and notifications (primary key item + kind), and
+  `WHERE status NOT IN (terminal)` for status changes.
+- **Sharing the file.** Every connection uses WAL mode (readers never wait
+  for a writer), a 5-second busy timeout, foreign keys and `BEGIN IMMEDIATE`
+  write transactions (no "database is locked" from two transactions both
+  upgrading to write). Opening a *new* file from two processes at once (the
+  API and worker right after `make reset`) collides on the one-time switch
+  to WAL, which ignores the busy timeout, so `OpenSQLite` retries for up to
+  5 seconds while the file is busy.
+- **Many browsers.** Browsers never touch the file; they reach it through
+  the API. Any number of dashboards polling every 2 seconds are concurrent
+  reads, which WAL serves without blocking; the writes (new items, status
+  changes, notifications) are small and take turns. This holds for
+  processes on one machine; SQLite over a network share is not supported.
 - The store's behavior is pinned down by a shared test suite
   (`internal/store/store_contract_test.go`); other packages' tests get a
   fresh store on a temporary file from `internal/store/storetest`.
 
 The store survives restarts of the API and the worker, so running workflows
-pick up where they left off: timers that fired while no worker was running are
-handled as soon as one starts again. If an activity finds no item (for
-example, the database file was deleted while workflows were still running),
-it fails with a non-retryable `ItemNotFound` error and the workflow fails.
+pick up where they left off. If an activity finds no item (for example, the
+database file was deleted while workflows were still running), it fails with
+a non-retryable `ItemNotFound` error and the workflow fails.
+
+## When a part stops
+
+What the failure demo shows, and why. All verified on a dev server.
+
+| Stopped | Dashboard | Workflows | When it restarts |
+|---------|-----------|-----------|------------------|
+| **Worker** | Keeps working; badge shows offline (within 1s on Ctrl-C, ~6s if killed); items stop changing | Timers still fire in Temporal, but nothing acts on them | Overdue reminders and expiry notices go out at once; status catches up within a second |
+| **API** | "Cannot reach the server; retrying" banner over the last known state | Unaffected: the worker keeps writing the store | The next poll shows the current state |
+| **Temporal server** (with `make temporal`'s state file) | Reads still work; badge unknown; Collect/Remove time out (`504`) | Paused | Workflows resume from their history; the badge is back online within a few seconds, once the worker's next heartbeat arrives |
+| **Frontend** | Gone | Unaffected | Reloads the current state |
+
+- **Collect/Remove with no worker** are accepted, not lost: Temporal holds
+  the Update and the workflow applies it when a worker returns. The API
+  answers `202` and the card shows it is waiting (see
+  [HTTP API](#http-api)).
+- **Late timestamps.** Notifications and status changes are stamped when the
+  worker actually handles them, so after an outage they show the time the
+  worker came back, and a late reminder is worded from the time actually
+  left (see [`storage-workflow.md`](storage-workflow.md)).
 
 ## HTTP API
 
@@ -269,11 +298,12 @@ dev server's own database (`temporal.db`, via `start-dev --db-filename`).
 Both survive restarts, so items and their workflows carry on after stopping
 any part of the stack. `make reset` deletes `data/` for a clean demo; it
 refuses while anything listens on the Temporal (`:7233`) or API (`:8080`)
-port or a worker is running, so stop `make temporal`, `make api` and `make worker` first. A Temporal dev server
-started without `--db-filename` keeps workflows in memory and loses them
-when it stops. `make temporal` also turns on the worker heartbeat
-settings (`frontend.WorkerHeartbeatsEnabled`, `frontend.ListWorkersEnabled`)
-for the dashboard's worker badge; recent dev servers have them on by default.
+port or a worker is running, so stop `make temporal`, `make api` and
+`make worker` first. A Temporal dev server started without `--db-filename`
+keeps workflows in memory and loses them when it stops. `make temporal` also
+turns on the worker heartbeat settings (`frontend.WorkerHeartbeatsEnabled`,
+`frontend.ListWorkersEnabled`) for the dashboard's worker badge; recent dev
+servers have them on by default.
 
 Environment variables:
 
@@ -307,12 +337,13 @@ backend/                     Go module github.com/gosixtyfive/temporal-storage-t
   cmd/worker/                Temporal worker (workflow + activities that write the store)
   internal/storage/          Workflow, activities, shared types, task queue name
   internal/store/            Store interface and SQLite implementation (schema.sql)
+  internal/store/storetest/  Fresh SQLite stores for other packages' tests
   internal/temporalclient/   Temporal client setup from the environment
   internal/api/              HTTP handlers
 frontend/                    Nuxt app
   app/pages/                 Routes: / (redirect), /add, /dashboard
-  app/components/            Header with the view switch, dashboard parts
-  app/composables/           useApi(), usePolledItems(), useNow()
+  app/components/            Header with the view switch, item cards, worker badge
+  app/composables/           useApi(), usePoller() and its users, useNow()
   app/utils/                 API types and client, dashboard logic, form checks, formatting
   test/                      Vitest unit tests for app/utils
 brain/                       What the project does
@@ -339,6 +370,14 @@ docs/                        How it is built
   on the dashboard. A demo runs them in two windows side by side, which shows
   the workflows better than one page per item. (Replaced a Member/Admin role
   switch with a separate item status view.)
+- **Worker badge from Temporal's worker heartbeats.** It shows what Temporal
+  itself knows, and it is fast (offline within 1s on a clean stop, ~6s if
+  killed). The feature is experimental; without it the badge says
+  "unknown". Rejected: task-queue poller listings (a stopped worker stays
+  listed for a minute) and our own heartbeat in SQLite (not Temporal's view).
+- **Queued Updates answer `202`, not an error.** Temporal holds an Update
+  until a worker runs it, so with no worker it is pending, not failed;
+  telling the user "timed out" would invite a second click.
 - **No custom search attributes.** The dashboard filters in the store, so
   Temporal visibility is not needed.
 - **Updates rather than Signals** for collect and remove. Updates can reject
