@@ -51,7 +51,7 @@ async function onSubmit(event: FormSubmitEvent<NewItem>) {
     }
     else {
       error.value = isUnreachable(apiErr)
-        ? 'Could not reach the server. Is the backend running (make server)?'
+        ? 'Could not reach the server. Is the backend running (make api)?'
         : apiErr.message
     }
   }

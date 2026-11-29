@@ -12,7 +12,7 @@ onMounted(async () => {
   }
   catch (err) {
     const apiErr = toApiError(err)
-    error.value = isUnreachable(apiErr) ? `${apiErr.message}. Is the backend running (make server)?` : apiErr.message
+    error.value = isUnreachable(apiErr) ? `${apiErr.message}. Is the backend running (make api)?` : apiErr.message
   }
 })
 </script>

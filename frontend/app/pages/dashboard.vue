@@ -122,7 +122,7 @@ async function act(item: Item, action: 'collect' | 'remove') {
       variant="subtle"
       icon="i-lucide-circle-alert"
       :title="isUnreachable(error) ? 'Cannot reach the server' : `Could not load items: ${error.message}`"
-      :description="isUnreachable(error) ? 'Is the backend running (make server)? Retrying.' : 'Retrying.'"
+      :description="isUnreachable(error) ? 'Is the backend running (make api)? Retrying.' : 'Retrying.'"
     />
     <div v-else class="grid gap-4 sm:grid-cols-2">
       <USkeleton v-for="n in 2" :key="n" class="h-56" />

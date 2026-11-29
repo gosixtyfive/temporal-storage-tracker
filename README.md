@@ -6,8 +6,8 @@ area for a limited time; each stored item is a workflow that reminds the
 member before time runs out, notifies them when it has expired, and ends when
 the item is collected or removed by an admin.
 
-- **Backend:** Go: one process with the HTTP API, the Temporal worker and a
-  SQLite item store
+- **Backend:** Go: an HTTP API and a Temporal worker, two processes sharing
+  a SQLite item store
 - **Frontend:** Nuxt with Nuxt UI: an Add item page and a live Dashboard
 - **Workflow engine:** the Temporal dev server
 
@@ -23,12 +23,13 @@ Run each in its own terminal, from the repo root:
 
 ```bash
 make temporal           # Temporal dev server; Web UI on http://localhost:8233
-make server             # Go API + worker + store on :8080 (7-minute items)
+make api                # Go HTTP API on :8080 (7-minute items)
+make worker             # Temporal worker: runs the workflows
 make frontend-install   # first time only
 make frontend           # app on http://localhost:3000
 ```
 
-For quicker items: `make server STORAGE_DURATION=70s` (the reminder goes out
+For quicker items: `make api STORAGE_DURATION=70s` (the reminder goes out
 at 1/7 of the duration before expiry).
 
 ## Running a demo
@@ -39,9 +40,11 @@ from Stored to Expiring soon to Expired, and to collect or remove items. Each
 dashboard card links to its workflow in the Temporal Web UI.
 
 Items (SQLite) and workflows (the Temporal dev server's database) are both
-kept in `data/` (gitignored), so you can stop and restart `make server` or
-`make temporal` mid-demo: workflows that came due meanwhile catch up as soon
-as everything is back. For a clean slate, stop both and run `make reset`.
+kept in `data/` (gitignored), so you can stop and restart any part mid-demo.
+Stop `make worker` and the dashboard keeps working while every item's
+progress freezes; start it again and overdue reminders and expiry notices go
+out at once. Stop `make api` and the workflows keep running. For a clean
+slate, stop everything and run `make reset`.
 
 ## Checks
 

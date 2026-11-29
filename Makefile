@@ -1,5 +1,5 @@
 # Local development targets. See docs/architecture.md#local-development.
-# Run temporal, server and frontend in separate terminals.
+# Run temporal, api, worker and frontend in separate terminals.
 
 STORAGE_DURATION ?= 7m
 # Runtime data, gitignored: the SQLite item store and Temporal's own database,
@@ -11,16 +11,19 @@ TEMPORAL_DB ?= $(DATA_DIR)/temporal.db
 TEMPORAL_PORT ?= 7233
 API_PORT ?= 8080
 
-.PHONY: temporal server frontend frontend-install frontend-check reset test build vet
+.PHONY: temporal api worker frontend frontend-install frontend-check reset test build vet
 
 temporal: ## Temporal dev server (UI on :8233), keeping its state in data/temporal.db
 	mkdir -p $(DATA_DIR)
 	temporal server start-dev --db-filename $(TEMPORAL_DB)
 
-server: ## Run the API + worker + store on :8080 (compressed demo timing by default)
-	cd backend && STORAGE_DURATION=$(STORAGE_DURATION) STORE_PATH=$(STORE_PATH) go run ./cmd/server
+api: ## HTTP API on :8080, reading the store (compressed demo timing by default)
+	cd backend && STORAGE_DURATION=$(STORAGE_DURATION) STORE_PATH=$(STORE_PATH) go run ./cmd/api
 
-frontend: ## Nuxt dev server on :3000; proxies /api to the server on :8080
+worker: ## Temporal worker: runs the workflows and writes the store
+	cd backend && STORE_PATH=$(STORE_PATH) go run ./cmd/worker
+
+frontend: ## Nuxt dev server on :3000; proxies /api to the API on :8080
 	cd frontend && npm run dev
 
 frontend-install: ## Install frontend dependencies from the lockfile
@@ -29,10 +32,14 @@ frontend-install: ## Install frontend dependencies from the lockfile
 frontend-check: ## Typecheck and unit-test the frontend
 	cd frontend && npm run typecheck && npm test
 
-reset: ## Delete data/ (items and workflows) for a clean demo; stop temporal and server first
+reset: ## Delete data/ (items and workflows) for a clean demo; stop temporal, api and worker first
 	@if command -v lsof >/dev/null 2>&1 && \
 		{ lsof -nP -iTCP:$(TEMPORAL_PORT) -sTCP:LISTEN >/dev/null 2>&1 || lsof -nP -iTCP:$(API_PORT) -sTCP:LISTEN >/dev/null 2>&1; }; then \
-		echo "Something is listening on :$(TEMPORAL_PORT) or :$(API_PORT). Stop make temporal and make server first."; \
+		echo "Something is listening on :$(TEMPORAL_PORT) or :$(API_PORT). Stop make temporal and make api first."; \
+		exit 1; \
+	fi
+	@if pgrep -f 'cmd/worker|bin/worker' >/dev/null 2>&1; then \
+		echo "A worker is still running. Stop make worker first."; \
 		exit 1; \
 	fi
 	rm -rf $(DATA_DIR)

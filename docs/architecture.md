@@ -15,30 +15,29 @@ application does, see [`../brain/overview.md`](../brain/overview.md).
 ## Components
 
 ```
-┌──────────────┐  HTTP/JSON  ┌──────────────────────────────┐  gRPC  ┌─────────────────┐
-│ Nuxt frontend│ ──────────▶ │  Go server (one process)     │ ─────▶ │ Temporal server │
-│ (forms,      │   /api/*    │                              │        │ (dev server)    │
-│  status,     │ ◀────────── │  HTTP API ──reads──▶ Store   │ ◀───── │                 │
-│  dashboard)  │             │     │                  ▲     │  task  └─────────────────┘
-└──────────────┘             │     │ start/Update     │     │  queue
-                             │     ▼                writes  │
-                             │  Temporal client   Worker    │
-                             │                (workflow +   │
-                             │                 activities)  │
-                             └──────────────────────────────┘
+┌──────────────┐  HTTP/JSON  ┌───────────────┐  start / Update   ┌─────────────────┐
+│ Nuxt frontend│ ──────────▶ │  Go API       │ ────────────────▶ │ Temporal server │
+│ (Add item,   │   /api/*    │  (cmd/api)    │                   │ (dev server)    │
+│  Dashboard)  │ ◀────────── │               │                   │                 │
+└──────────────┘             └──────┬────────┘                   └────────┬────────┘
+                                    │ reads                               │ task queue
+                                    ▼                                     │ storage-tracker
+                             ┌───────────────┐   writes (activities) ┌────▼────────────┐
+                             │ SQLite store  │ ◀──────────────────── │  Go worker      │
+                             │ data/*.db     │                       │  (cmd/worker)   │
+                             └───────────────┘                       └─────────────────┘
 ```
 
 - **Nuxt frontend.** Two pages: Add item and the Dashboard. It talks only to
-  the Go API. During development, Nuxt
-  proxies `/api/*` to the Go API, so the browser needs no CORS setup.
-- **Go server** (`cmd/server`). One process that hosts three parts sharing
-  one store:
-  - **HTTP API.** Reads items from the store. Every change goes through
-    Temporal: it starts workflows and sends Updates.
-  - **Worker.** Hosts `StorageItemWorkflow` and its activities on the
-    `storage-tracker` task queue.
-  - **Store** (`internal/store`). The application's record of items and
-    notifications.
+  the Go API. During development, Nuxt proxies `/api/*` to the Go API, so the
+  browser needs no CORS setup.
+- **Go API** (`cmd/api`). Reads items from the store. Every change goes
+  through Temporal: it starts workflows and sends Updates.
+- **Go worker** (`cmd/worker`). Hosts `StorageItemWorkflow` and its
+  activities on the `storage-tracker` task queue; the activities write the
+  store.
+- **Store** (`internal/store`). The application's record of items and
+  notifications: one SQLite file that both processes open.
 - **Temporal server.** The local dev server. It runs the process: timers,
   retries, and durable workflow state.
 
@@ -99,7 +98,7 @@ type Store interface {
 - **Timestamps come from the caller** (the workflow clock), not the store.
 - `ListItems` returns items newest first, optionally filtered by status.
 - **SQLite** (`store.Open`, pure-Go `modernc.org/sqlite`, no C compiler).
-  The server opens `STORE_PATH` (default `data/storage-tracker.db`; the
+  The API and worker open `STORE_PATH` (default `data/storage-tracker.db`; the
   Makefile puts it under the repo root, in the gitignored `data/`) and
   creates the directory if needed. Schema in `internal/store/schema.sql`
   (version tracked with `PRAGMA user_version`; a newer database is refused). Timestamps are
@@ -113,8 +112,8 @@ type Store interface {
   (`internal/store/store_contract_test.go`); other packages' tests get a
   fresh store on a temporary file from `internal/store/storetest`.
 
-The store survives restarts of the server, so running workflows pick up
-where they left off: timers that fired while no worker was running are
+The store survives restarts of the API and the worker, so running workflows
+pick up where they left off: timers that fired while no worker was running are
 handled as soon as one starts again. If an activity finds no item (for
 example, the database file was deleted while workflows were still running),
 it fails with a non-retryable `ItemNotFound` error and the workflow fails.
@@ -199,11 +198,11 @@ with a fake in place of Temporal.
   from the API, so server rendering would add nothing; nothing needs SEO.
 - **UI library.** Nuxt UI (built on Tailwind) for forms, badges, tables and
   toasts.
-- **API access.** A Nuxt route rule proxies `/api/**` to the Go server
+- **API access.** A Nuxt route rule proxies `/api/**` to the Go API
   (`http://localhost:8080` by default, overridable by environment variable).
   A `useApi()` composable holds typed versions of the API's JSON and turns
   `{"error": ...}` responses into errors that carry the status code. When the
-  Go server is down, the proxy answers `502` without an API error body; the
+  Go API is down, the proxy answers `502` without an API error body; the
   client reports that, like a failed request, as "could not reach the server".
 - **Add item focus.** Nuxt UI's form disables its inputs while the submit
   handler runs, so the page moves focus back to Item name only after the
@@ -211,7 +210,7 @@ with a fake in place of Temporal.
 
 ## Time compression
 
-The storage duration is configured on the server with `STORAGE_DURATION` (a Go
+The storage duration is configured on the API with `STORAGE_DURATION` (a Go
 duration). The default is `168h` (7 days); a demo might use `7m`.
 
 - The "expiring soon" reminder fires at **1/7 of the duration before expiry**
@@ -226,7 +225,8 @@ Run each in its own terminal from the repo root (see the `Makefile`):
 
 ```bash
 make temporal           # Temporal dev server (Web UI on :8233); state in data/temporal.db
-make server             # API + worker + store on :8080; STORAGE_DURATION defaults to 7m here
+make api                # HTTP API on :8080; STORAGE_DURATION defaults to 7m here
+make worker             # Temporal worker: runs the workflows, writes the store
 make frontend-install   # once: frontend dependencies from the lockfile
 make frontend           # Nuxt dev server on http://localhost:3000
 ```
@@ -240,7 +240,7 @@ dev server's own database (`temporal.db`, via `start-dev --db-filename`).
 Both survive restarts, so items and their workflows carry on after stopping
 any part of the stack. `make reset` deletes `data/` for a clean demo; it
 refuses while anything listens on the Temporal (`:7233`) or API (`:8080`)
-port, so stop `make temporal` and `make server` first. A Temporal dev server
+port or a worker is running, so stop `make temporal`, `make api` and `make worker` first. A Temporal dev server
 started without `--db-filename` keeps workflows in memory and loses them
 when it stops.
 
@@ -248,11 +248,11 @@ Environment variables:
 
 | Variable | Used by | Default |
 |----------|---------|---------|
-| `TEMPORAL_ADDRESS` | server | `localhost:7233` |
-| `TEMPORAL_NAMESPACE` | server | `default` |
-| `STORAGE_DURATION` | server | `168h` (`make server` overrides it to `7m`) |
-| `PORT` | server | `8080` |
-| `STORE_PATH` | server | `data/storage-tracker.db` (`make server` uses `data/` under the repo root) |
+| `TEMPORAL_ADDRESS` | API, worker | `localhost:7233` |
+| `TEMPORAL_NAMESPACE` | API, worker | `default` |
+| `STORAGE_DURATION` | API | `168h` (`make api` overrides it to `7m`) |
+| `PORT` | API | `8080` |
+| `STORE_PATH` | API, worker | `data/storage-tracker.db` (the Makefile uses `data/` under the repo root) |
 | `NUXT_API_TARGET` | frontend (read at startup) | `http://localhost:8080` |
 | `NUXT_PUBLIC_TEMPORAL_UI_URL` | frontend | `http://localhost:8233` |
 | `NUXT_PUBLIC_TEMPORAL_NAMESPACE` | frontend | `default` |
@@ -272,7 +272,8 @@ the app. That is a large part of the demo.
 ```
 Makefile                     Local dev targets
 backend/                     Go module github.com/gosixtyfive/temporal-storage-tracker/backend
-  cmd/server/                One process: HTTP API + Temporal worker + store
+  cmd/api/                   HTTP API (reads the store, starts workflows, sends Updates)
+  cmd/worker/                Temporal worker (workflow + activities that write the store)
   internal/storage/          Workflow, activities, shared types, task queue name
   internal/store/            Store interface and SQLite implementation (schema.sql)
   internal/temporalclient/   Temporal client setup from the environment
@@ -295,11 +296,14 @@ docs/                        How it is built
   an earlier design where Temporal held all state and the dashboard ran one
   Query per item.)
 - **SQLite store behind an interface.** Persistent, so a demo can stop the
-  server and show the workflows carrying on, yet still a single file with
+  API or worker and show the workflows carrying on, yet still a single file with
   no database server to run. (Replaced an in-memory store.)
-- **API and worker in one process, for now.** This was forced by the
-  in-memory store the project started with. With SQLite they can be split,
-  so the demo can restart the worker on its own (tst-zti.3).
+- **Separate API and worker processes.** The usual way to deploy a Temporal
+  app, and what the failure demo needs: stopping the worker freezes every
+  workflow's progress while the dashboard keeps working, and restarting it
+  catches up; stopping the API leaves the workflows running. Both share the
+  SQLite file. (Replaced a single process, which the original in-memory store
+  forced.)
 - **Two views, no roles.** Add item and Dashboard, with collect and remove
   on the dashboard. A demo runs them in two windows side by side, which shows
   the workflows better than one page per item. (Replaced a Member/Admin role
