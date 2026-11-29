@@ -123,14 +123,14 @@ func (w *itemWorkflow) run(ctx workflow.Context) error {
 		timer  string
 		kind   store.NotificationKind
 		status store.Status
-		msg    string
+		// msg builds the text when it is sent, which is later than planned
+		// if no worker was running when the timer fired.
+		msg func(now time.Time) string
 	}{
 		{w.state.ReminderAt, "reminder", store.KindExpiringSoon, store.StatusExpiringSoon,
-			fmt.Sprintf("Your item %q expires in %s. Please collect it before then.",
-				w.state.ItemName, humanDuration(w.state.StorageDuration/7))},
+			func(now time.Time) string { return reminderMessage(w.state.ItemName, now, w.state.ExpiresAt) }},
 		{w.state.ExpiresAt, "expiry", store.KindExpired, store.StatusExpired,
-			fmt.Sprintf("Your item %q has expired. Please collect it as soon as possible.",
-				w.state.ItemName)},
+			func(time.Time) string { return expiryMessage(w.state.ItemName) }},
 	}
 
 	for _, s := range steps {
@@ -138,7 +138,7 @@ func (w *itemWorkflow) run(ctx workflow.Context) error {
 		if err != nil || ended {
 			return err
 		}
-		if err := w.notify(ctx, s.kind, s.msg); err != nil {
+		if err := w.notify(ctx, s.kind, s.msg(workflow.Now(ctx))); err != nil {
 			return err
 		}
 		// A terminal Update may have arrived while the notification was
@@ -196,8 +196,7 @@ func (w *itemWorkflow) remove(ctx workflow.Context) (ItemState, error) {
 	if err := w.awaitCreated(ctx); err != nil {
 		return ItemState{}, err
 	}
-	msg := fmt.Sprintf("Your item %q was removed from the storage area by an admin.", w.state.ItemName)
-	if err := w.notify(ctx, store.KindRemovedByAdmin, msg); err != nil {
+	if err := w.notify(ctx, store.KindRemovedByAdmin, removalMessage(w.state.ItemName)); err != nil {
 		return ItemState{}, err
 	}
 	if err := w.setStatus(ctx, store.StatusRemovedByAdmin); err != nil {
@@ -248,28 +247,4 @@ func (w *itemWorkflow) setStatus(ctx workflow.Context, s store.Status) error {
 		w.state.EndedAt = &at
 	}
 	return nil
-}
-
-// humanDuration renders the reminder lead time in the largest whole unit,
-// for example "1 day" (7-day storage) or "1 minute" (7-minute demo).
-func humanDuration(d time.Duration) string {
-	units := []struct {
-		size time.Duration
-		name string
-	}{
-		{24 * time.Hour, "day"},
-		{time.Hour, "hour"},
-		{time.Minute, "minute"},
-		{time.Second, "second"},
-	}
-	for _, u := range units {
-		if d >= u.size && d%u.size == 0 {
-			n := int64(d / u.size)
-			if n == 1 {
-				return "1 " + u.name
-			}
-			return fmt.Sprintf("%d %ss", n, u.name)
-		}
-	}
-	return d.Round(time.Second).String()
 }

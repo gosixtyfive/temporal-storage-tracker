@@ -140,10 +140,19 @@ type Notification struct {
 Responsibilities are split along the side-effect boundary:
 
 - **Workflow:** decides what happens and when. It composes each notification,
-  including the message text, which comes only from the input and the derived
-  timings, so building it is deterministic. It also supplies every timestamp
+  including the message text (`messages.go`), from the input, the derived
+  timings and `workflow.Now()` at the moment it is sent, so building it is
+  deterministic. That moment can be later than planned: if no worker was
+  running when a timer fired, the workflow continues when one returns. The
+  reminder is worded from the time actually left ("expires in 5 seconds"
+  rather than the planned "10 seconds"); if it only goes out after expiry, it
+  says it was delayed and that the item has already expired, and the expiry
+  notice follows immediately. Durations are written in words with the two
+  largest units, rounded to the minute from an hour up and to the second
+  below, so a timer firing milliseconds late still reads "1 day". It also supplies every timestamp
   (`StoredAt`, `SentAt`, `EndedAt`) from `workflow.Now()`, so time-skipping
-  tests can assert when things happen.
+  tests can assert when things happen, and so a late notification's `SentAt`
+  shows when it really went out.
 - **Activities:** perform the writes. "Delivering" a notification means
   recording it in the store, where the UI shows it; email or SMS could be
   added in the same activity later without changing the workflow.
@@ -180,3 +189,8 @@ well as the workflow result. Cover:
 - `remove` returns the final `RemovedByAdmin` state with its notification
 - a non-positive `StorageDuration` fails the workflow
 - an activity finding no item fails the workflow without retrying
+
+The test environment always fires timers on time, so the late-reminder
+wording is unit-tested on `reminderMessage` directly (on time, late but
+before expiry, after expiry, and compressed timing), and was checked on a
+dev server by stopping the worker across a reminder.

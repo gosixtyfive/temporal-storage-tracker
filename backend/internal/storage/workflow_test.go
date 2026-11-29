@@ -415,17 +415,3 @@ func TestInvalidDurationFails(t *testing.T) {
 		assert.ErrorIs(t, err, store.ErrNotFound, "nothing is written for invalid input")
 	}
 }
-
-func TestHumanDuration(t *testing.T) {
-	for d, want := range map[time.Duration]string{
-		day:                     "1 day",
-		2 * day:                 "2 days",
-		time.Hour:               "1 hour",
-		time.Minute:             "1 minute",
-		90 * time.Minute:        "90 minutes",
-		time.Second:             "1 second",
-		1500 * time.Millisecond: "2s",
-	} {
-		assert.Equal(t, want, humanDuration(d), d.String())
-	}
-}

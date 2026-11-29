@@ -44,6 +44,13 @@ The app has two views, with a single switch between them:
    Notifications are shown on the dashboard. No email or other external
    delivery.
 
+   **Late notifications.** If the system was down when a notification came
+   due, it is sent as soon as the system is back, and its wording reflects
+   that moment: a late reminder states the time actually left; a reminder
+   that only goes out after the item has expired says it was delayed and that
+   the item has already expired (the expiry notice follows). Notifications
+   are never skipped.
+
 ## Running a demo
 
 The intended setup is **two browser windows side by side**: one on Add item
@@ -110,6 +117,8 @@ _None right now._
 - The "expiring soon" reminder fires at a fixed portion before expiry (real
   world: 1 day before).
 - Exactly one notification is sent at expiry, with nothing after it.
+- A reminder sent late (the system was down) is still sent, worded from the
+  time it actually goes out.
 - Timings are compressible for demos.
 - Admin removal of an uncollected item is a separate end state from member
   collection.
