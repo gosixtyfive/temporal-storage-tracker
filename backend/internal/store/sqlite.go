@@ -61,11 +61,43 @@ func OpenSQLite(ctx context.Context, path string) (*SQLite, error) {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
 	s := &SQLite{db: db}
-	if err := s.migrate(ctx); err != nil {
+	if err := retryBusy(ctx, func() error { return s.migrate(ctx) }); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: %s: %w", path, err)
 	}
 	return s, nil
+}
+
+// openRetryFor bounds how long OpenSQLite retries while the file is busy.
+const openRetryFor = 5 * time.Second
+
+// retryBusy runs f until it does not fail with SQLITE_BUSY, for up to
+// openRetryFor. Opening a brand-new database from two processes at once (the
+// API and the worker after make reset) collides: switching a new file to WAL
+// takes an exclusive lock and does not honor busy_timeout. Once the file is in
+// WAL mode, the busy timeout handles normal contention.
+func retryBusy(ctx context.Context, f func() error) error {
+	deadline := time.Now().Add(openRetryFor)
+	wait := 10 * time.Millisecond
+	for {
+		err := f()
+		if err == nil || !isBusy(err) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, 200*time.Millisecond)
+	}
+}
+
+// isBusy reports whether err is SQLite's SQLITE_BUSY (code 5, including its
+// extended codes).
+func isBusy(err error) bool {
+	var coded interface{ Code() int }
+	return errors.As(err, &coded) && coded.Code()&0xff == 5
 }
 
 // Close closes the database.

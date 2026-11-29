@@ -154,3 +154,32 @@ func rawDB(t *testing.T, s *SQLite) *sql.DB {
 	t.Helper()
 	return s.db
 }
+
+// Several processes (here: handles) opening a brand-new database file at the
+// same moment, as the API and worker do after make reset, must all succeed.
+// Switching a new file to WAL needs an exclusive lock that ignores
+// busy_timeout, so without retries one of them fails with SQLITE_BUSY.
+func TestSQLiteConcurrentFirstOpen(t *testing.T) {
+	for round := range 20 {
+		path := filepath.Join(t.TempDir(), fmt.Sprintf("fresh-%d.db", round))
+		var wg sync.WaitGroup
+		errs := make(chan error, 8)
+		for range 8 {
+			wg.Go(func() {
+				s, err := OpenSQLite(context.Background(), path)
+				if err != nil {
+					errs <- err
+					return
+				}
+				// Use it, so a handle that opened but cannot work also fails.
+				errs <- s.CreateItem(context.Background(), newItem("item-1", t0))
+				s.Close()
+			})
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			require.NoError(t, err, "round %d", round)
+		}
+	}
+}
