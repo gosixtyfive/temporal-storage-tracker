@@ -289,6 +289,21 @@ make frontend-install   # once: frontend dependencies from the lockfile
 make frontend           # Nuxt dev server on http://localhost:3000
 ```
 
+**One terminal: `make demo`.** `process-compose.yaml` runs the same four parts
+under [process-compose](https://github.com/F1bonacc1/process-compose), with
+`STORAGE_DURATION=70s`. The API and worker wait for Temporal's health check
+(`temporal operator cluster health`) and run as built binaries
+(`go build -o bin/... && exec`), not `go run`, so a stop or kill reaches the
+real process rather than the `go run` wrapper. Disabled one-shot actions:
+`worker-kill` (`pkill -9 -f '^bin/worker'`, to show a crash, where the badge
+goes offline only after the heartbeat goes stale), `worker-2` (a second
+worker on the task queue) and `reset` (`make reset`, with its guards).
+process-compose's own control server defaults to `:8080`, the API's port, so
+`make demo` moves it to `:8070`; CLI calls need `-p 8070`, for example
+`process-compose -p 8070 process start worker-kill`. A readiness probe that
+keeps failing gets its process killed, which is why the API probe accepts the
+`204` that `/healthz` returns.
+
 `make test`, `make vet` and `make build` cover the backend;
 `make frontend-check` typechecks and unit-tests the frontend.
 
@@ -332,6 +347,7 @@ the app. That is a large part of the demo.
 
 ```
 Makefile                     Local dev targets
+process-compose.yaml         The whole stack in one terminal (make demo)
 backend/                     Go module github.com/gosixtyfive/temporal-storage-tracker/backend
   cmd/api/                   HTTP API (reads the store, starts workflows, sends Updates)
   cmd/worker/                Temporal worker (workflow + activities that write the store)

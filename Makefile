@@ -14,7 +14,13 @@ TEMPORAL_FLAGS := --dynamic-config-value frontend.WorkerHeartbeatsEnabled=true \
 TEMPORAL_PORT ?= 7233
 API_PORT ?= 8080
 
-.PHONY: temporal api worker frontend frontend-install frontend-check reset test build vet
+.PHONY: demo temporal api worker frontend frontend-install frontend-check reset test build vet
+
+# process-compose's own control server defaults to :8080, the API's port.
+PC_PORT ?= 8070
+
+demo: ## Everything in one terminal with process-compose (see process-compose.yaml)
+	process-compose up --port $(PC_PORT)
 
 temporal: ## Temporal dev server (UI on :8233), keeping its state in data/temporal.db
 	mkdir -p $(DATA_DIR)

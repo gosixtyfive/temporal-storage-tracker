@@ -1,0 +1,82 @@
+# Runs the whole demo from one terminal: `make demo`. Its control server is on
+# :8070, not the default :8080 (the API), so CLI calls need `-p 8070`, e.g.
+# `process-compose -p 8070 process start worker-kill`.
+# Trial of process-compose (tst-vsf); the Makefile targets still work on their own.
+#
+# Long-running parts: temporal, api, worker, frontend.
+# One-shot actions (group "actions", disabled until you start one):
+#   worker-kill  kill -9 every worker (a crash, not a clean stop)
+#   worker-2     a second worker on the same task queue
+#   reset        delete data/ (refuses while temporal, api or a worker runs)
+version: "0.5"
+
+# Every process inherits these; edit STORAGE_DURATION for other timings.
+environment:
+  - "STORAGE_DURATION=70s"
+  - "STORE_PATH=../data/storage-tracker.db"
+
+processes:
+  temporal:
+    command: >
+      mkdir -p data &&
+      exec temporal server start-dev --db-filename data/temporal.db --log-level warn
+      --dynamic-config-value frontend.WorkerHeartbeatsEnabled=true
+      --dynamic-config-value frontend.ListWorkersEnabled=true
+    readiness_probe:
+      exec:
+        command: "temporal operator cluster health"
+      period_seconds: 1
+      failure_threshold: 60
+
+  # Built binaries, not `go run`: a stop or kill then reaches the real
+  # process instead of the go wrapper.
+  api:
+    working_dir: backend
+    command: "go build -o bin/api ./cmd/api && exec bin/api"
+    depends_on:
+      temporal:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: localhost
+        port: 8080
+        path: /healthz
+        status_code: 204
+      period_seconds: 1
+      failure_threshold: 60
+
+  worker:
+    working_dir: backend
+    command: "go build -o bin/worker ./cmd/worker && exec bin/worker"
+    depends_on:
+      temporal:
+        condition: process_healthy
+
+  frontend:
+    working_dir: frontend
+    command: "npm run dev"
+    readiness_probe:
+      http_get:
+        host: localhost
+        port: 3000
+        path: /
+      period_seconds: 1
+      failure_threshold: 120
+
+  worker-kill:
+    namespace: actions
+    disabled: true
+    # Matches only processes whose command line starts with bin/worker, so
+    # it never matches the shell running this line.
+    command: "pkill -9 -f '^bin/worker' && echo 'Killed with SIGKILL' || echo 'No worker running'"
+
+  worker-2:
+    namespace: actions
+    disabled: true
+    working_dir: backend
+    command: "exec bin/worker"
+
+  reset:
+    namespace: actions
+    disabled: true
+    command: "make reset"

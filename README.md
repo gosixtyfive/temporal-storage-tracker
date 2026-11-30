@@ -16,6 +16,8 @@ the item is collected or removed by an admin.
 - [Go](https://go.dev/dl/) (see `backend/go.mod` for the version)
 - [Temporal CLI](https://docs.temporal.io/cli) (`temporal server start-dev`)
 - Node.js 22.21 or later and npm (22.18 works but prints warnings)
+- Optional: [process-compose](https://github.com/F1bonacc1/process-compose)
+  for `make demo` (`brew install f1bonacc1/tap/process-compose`)
 
 ## Quickstart
 
@@ -32,6 +34,13 @@ make frontend           # app on http://localhost:3000
 
 For quicker items: `make api STORAGE_DURATION=70s` (the reminder goes out
 at 1/7 of the duration before expiry).
+
+**Or all in one terminal:** `make demo` runs the same four parts under
+process-compose with 70-second items (after `make frontend-install` once).
+Pick a process with the arrow keys; F9 stops it and F7 starts it. It also
+lists three actions to start with F7: `worker-kill` (kill -9 every worker,
+a crash rather than a clean stop), `worker-2` (a second worker) and `reset`.
+Ctrl-C quits and stops everything. See `process-compose.yaml`.
 
 ## Running a demo
 
