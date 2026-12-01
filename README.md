@@ -81,3 +81,8 @@ make frontend-check   # frontend typecheck and unit tests
 - [`docs/`](docs/README.md): how it is built: architecture, HTTP API,
   workflow, local development (including environment variables and npm
   notes)
+
+## License
+
+[MIT](LICENSE): use, copy, change and share it freely, including in your own
+projects and demos.
