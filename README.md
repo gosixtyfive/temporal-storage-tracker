@@ -11,6 +11,8 @@ the item is collected or removed by an admin.
 - **Frontend:** Nuxt with Nuxt UI: an Add item page and a live Dashboard
 - **Workflow engine:** the Temporal dev server
 
+<img src="docs/images/dashboard.png" width="800" alt="The dashboard: status tiles, the Worker online badge, and item cards with their countdowns, notifications and Collect and Remove buttons">
+
 ## Prerequisites
 
 - [Go](https://go.dev/dl/) (see `backend/go.mod` for the version)

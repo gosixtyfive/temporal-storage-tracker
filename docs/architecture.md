@@ -364,6 +364,7 @@ frontend/                    Nuxt app
   test/                      Vitest unit tests for app/utils
 brain/                       What the project does
 docs/                        How it is built
+  images/                    Screenshots used in the README
 ```
 
 ## Key decisions
